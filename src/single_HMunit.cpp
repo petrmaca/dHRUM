@@ -93,9 +93,9 @@ single_HMunit::single_HMunit(): tstRM(0),
   et_demand = 0.0;
   prev_Soiladiv = 0.0;
 
-  // unsigned ups;
-  // ups = Current_par_names.size();
-  // ups = Current_sHMu_configuration.size();
+  unsigned ups;
+  ups = Current_par_names.size();
+  ups = Current_sHMu_configuration.size();
   InstStLai = false;
 
 }
@@ -742,37 +742,35 @@ void single_HMunit::surface_RetWTLND(){
 }
 void single_HMunit::surface_RetWTLND_summer(){
 
-  numberSel fW = get_par(par_HRUtype::WtlnFrac);   // wetland fraction 0-1
-  numberSel fR = 1.0 - fW;                         // RetAll fraction
-
   numberSel PET_WTLND = 0.0, fVeg = 0.0, Qinfl = 0.0, Qov = 0.0;
-  numberSel Pet_Trns = 0.0, Pet_Evpr = 0.0, sfracE = 0.0, sfracT = 0.0;
+  numberSel Pet_Trns = 0.0, Pet_Evpr=0.0, sfracE = 0.0, sfracT = 0.0;
   numberSel Evpr = 0.0, TrnsW = 0.0;
-  numberSel EvapSR = 0.0;
 
-  // --- srážka do společné zásoby, přepad nad RETCAP ---
-  prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF);
-  Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP)), 0.0);
-  prev_SurS = prev_SurS - Qov;
+  //adding the pref to wetland and calculating the Overflow
+  Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP) + get_dta(tstRM, ts_type::PREF)),0.0);
+  prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF) - Qov;
 
-  // --- wetland část: evaporace + transpirace z PET ---
+  //vegetation in wetland, evaporation transpiration
   fVeg = 1 - std::exp(-get_par(par_HRUtype::Kinct) * get_dta(tstRM, ts_type::LAI));
 
   PET_WTLND = et_demand;
-  Pet_Trns = fW * fVeg * PET_WTLND;
-  Pet_Evpr = fW * (1 - fVeg) * PET_WTLND;
+  Pet_Trns = fVeg * PET_WTLND;
+  Pet_Evpr = (1-fVeg) * PET_WTLND;
 
-  sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)), 1.0);
-  Evpr = std::min(Pet_Evpr * sfracE, fW * prev_SurS);
+  sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)),1.0);
+  Evpr = Pet_Evpr * sfracE;
+  Evpr = std::min(Evpr,prev_SurS);
 
   numberSel help_EvapSR = update_ETDEMAND(Evpr, false);
   et_demand = update_ETDEMAND(Evpr, true);
   Evpr = help_EvapSR;
+  // std::cout << Evpr << "\n";
 
   prev_SurS = prev_SurS - Evpr;
 
-  sfracT = std::min((prev_SurS / (0.2 * get_par(par_HRUtype::RETCAP))), 1.0); // 0.2*RETCAP is critical threshold for transpiration
-  TrnsW = std::min(Pet_Trns * sfracT, fW * prev_SurS);
+  sfracT  = std::min((prev_SurS / (0.2*get_par(par_HRUtype::RETCAP))),1.0);//0.2*get_par(par_HRUtype::RETCAP) is critical treshold for transpiration
+  TrnsW = Pet_Trns * sfracT;
+  TrnsW = std::min(TrnsW,prev_SurS);
 
   numberSel help_EvapTR = update_ETDEMAND(TrnsW, false);
   et_demand = update_ETDEMAND(TrnsW, true);
@@ -780,108 +778,39 @@ void single_HMunit::surface_RetWTLND_summer(){
 
   prev_SurS = prev_SurS - TrnsW;
 
-  // --- RetAll část: empirická evaporace ---
-  EvapSR = fR * 0.0824 * std::pow(get_dta(tstRM, ts_type::TEMP), 1.289);
+  Qinfl = get_par(par_HRUtype::KwPe) * prev_SurS;
 
-  if((EvapSR < 0.0) || (std::isnan(EvapSR))) {
-    EvapSR = 0.0;
-  }
-  EvapSR = std::min(EvapSR, fR * prev_SurS);
-
-  if(EvapSR > 0.0){
-    numberSel help_EvapRA = update_ETDEMAND(EvapSR, false);
-    et_demand = update_ETDEMAND(EvapSR, true);
-    EvapSR = help_EvapRA;
-  }
-
-  prev_SurS = prev_SurS - EvapSR;
-
-  // --- perkolace jen z wetland části zásoby ---
-  Qinfl = fW * get_par(par_HRUtype::KwPe) * prev_SurS;
   prev_SurS = prev_SurS - Qinfl;
 
   set_varValue(prev_SurS, tstRM, ts_type::SURS);
-  set_varValue((Evpr + EvapSR), tstRM, ts_type::ETSW);
+  set_varValue(Evpr, tstRM, ts_type::ETSW);
   set_varValue(TrnsW, tstRM, ts_type::TRNS);
-  set_varValue((Qinfl + Qov), tstRM, ts_type::INFL);
+  set_varValue((Qinfl + Qov),tstRM,ts_type::INFL);
 
   return ;
+
 }
-
-
-
-  // numberSel PET_WTLND = 0.0, fVeg = 0.0, Qinfl = 0.0, Qov = 0.0;
-  // numberSel Pet_Trns = 0.0, Pet_Evpr=0.0, sfracE = 0.0, sfracT = 0.0;
-  // numberSel Evpr = 0.0, TrnsW = 0.0;
-  //
-  // //adding the pref to wetland and calculating the Overflow
-  // Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP) + get_dta(tstRM, ts_type::PREF)),0.0);
-  // prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF) - Qov;
-  //
-  // //vegetation in wetland, evaporation transpiration
-  // fVeg = 1 - std::exp(-get_par(par_HRUtype::Kinct) * get_dta(tstRM, ts_type::LAI));
-  //
-  // PET_WTLND = et_demand;
-  // Pet_Trns = fVeg * PET_WTLND;
-  // Pet_Evpr = (1-fVeg) * PET_WTLND;
-  //
-  // sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)),1.0);
-  // Evpr = Pet_Evpr * sfracE;
-  // Evpr = std::min(Evpr,prev_SurS);
-  //
-  // numberSel help_EvapSR = update_ETDEMAND(Evpr, false);
-  // et_demand = update_ETDEMAND(Evpr, true);
-  // Evpr = help_EvapSR;
-  // // std::cout << Evpr << "\n";
-  //
-  // prev_SurS = prev_SurS - Evpr;
-  //
-  // sfracT  = std::min((prev_SurS / (0.2*get_par(par_HRUtype::RETCAP))),1.0);//0.2*get_par(par_HRUtype::RETCAP) is critical treshold for transpiration
-  // TrnsW = Pet_Trns * sfracT;
-  // TrnsW = std::min(TrnsW,prev_SurS);
-  //
-  // numberSel help_EvapTR = update_ETDEMAND(TrnsW, false);
-  // et_demand = update_ETDEMAND(TrnsW, true);
-  // TrnsW = help_EvapTR;
-  //
-  // prev_SurS = prev_SurS - TrnsW;
-  //
-  // Qinfl = get_par(par_HRUtype::KwPe) * prev_SurS;
-  //
-  // prev_SurS = prev_SurS - Qinfl;
-  //
-  // set_varValue(prev_SurS, tstRM, ts_type::SURS);
-  // set_varValue(Evpr, tstRM, ts_type::ETSW);
-  // set_varValue(TrnsW, tstRM, ts_type::TRNS);
-  // set_varValue((Qinfl + Qov),tstRM,ts_type::INFL);
-  //
-  // return ;
-  // }
 
 void single_HMunit::surface_RetWTLND_melt(){
 
-  numberSel fW = get_par(par_HRUtype::WtlnFrac);   // wetland fraction 0-1
-  numberSel fR = 1.0 - fW;                         // RetAll fraction
-
   numberSel PET_WTLND = 0.0, fVeg = 0.0, Qinfl = 0.0, Qov = 0.0;
-  numberSel Pet_Trns = 0.0, Pet_Evpr = 0.0, sfracE = 0.0, sfracT = 0.0;
+  numberSel Pet_Trns = 0.0, Pet_Evpr=0.0, sfracE = 0.0, sfracT = 0.0;
   numberSel Evpr = 0.0, TrnsW = 0.0;
-  numberSel EvapSR = 0.0;
 
-  // --- srážka do společné zásoby, přepad nad RETCAP ---
-  prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF);
-  Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP)), 0.0);
-  prev_SurS = prev_SurS - Qov;
+  //adding the pref to wetland and calculating the Overflow
+  Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP) + get_dta(tstRM, ts_type::PREF)),0.0);
+  prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF) - Qov;
 
-  // --- wetland část: evaporace + transpirace z PET ---
+  //vegetation in wetland, evaporation transpiration
   fVeg = 1 - std::exp(-get_par(par_HRUtype::Kinct) * get_dta(tstRM, ts_type::LAI));
 
   PET_WTLND = et_demand;
-  Pet_Trns = fW * fVeg * PET_WTLND;
-  Pet_Evpr = fW * (1 - fVeg) * PET_WTLND;
+  Pet_Trns = fVeg * PET_WTLND;
+  Pet_Evpr = (1-fVeg) * PET_WTLND;
 
-  sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)), 1.0);
-  Evpr = std::min(Pet_Evpr * sfracE, fW * prev_SurS);
+  sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)),1.0);
+  Evpr = Pet_Evpr * sfracE;
+  Evpr = std::min(Evpr,prev_SurS);
 
   numberSel help_EvapSR = update_ETDEMAND(Evpr, false);
   et_demand = update_ETDEMAND(Evpr, true);
@@ -889,8 +818,9 @@ void single_HMunit::surface_RetWTLND_melt(){
 
   prev_SurS = prev_SurS - Evpr;
 
-  sfracT = std::min((prev_SurS / (0.2 * get_par(par_HRUtype::RETCAP))), 1.0); // 0.2*RETCAP is critical threshold for transpiration
-  TrnsW = std::min(Pet_Trns * sfracT, fW * prev_SurS);
+  sfracT  = std::min((prev_SurS / (0.2*get_par(par_HRUtype::RETCAP))),1.0);//0.2*get_par(par_HRUtype::RETCAP) is critical treshold for transpiration
+  TrnsW = Pet_Trns * sfracT;
+  TrnsW = std::min(TrnsW,prev_SurS);
 
   numberSel help_EvapTR = update_ETDEMAND(TrnsW, false);
   et_demand = update_ETDEMAND(TrnsW, true);
@@ -898,80 +828,18 @@ void single_HMunit::surface_RetWTLND_melt(){
 
   prev_SurS = prev_SurS - TrnsW;
 
-  // --- RetAll část: empirická evaporace ---
-  EvapSR = fR * 0.0824 * std::pow(get_dta(tstRM, ts_type::TEMP), 1.289);
+  Qinfl = get_par(par_HRUtype::KwPe) * prev_SurS; // fixed storage coefficient for wetland inifltration/percolation
 
-  if((EvapSR < 0.0) || (std::isnan(EvapSR))) {
-    EvapSR = 0.0;
-  }
-  EvapSR = std::min(EvapSR, fR * prev_SurS);
-
-  if(EvapSR > 0.0){
-    numberSel help_EvapRA = update_ETDEMAND(EvapSR, false);
-    et_demand = update_ETDEMAND(EvapSR, true);
-    EvapSR = help_EvapRA;
-  }
-
-  prev_SurS = prev_SurS - EvapSR;
-
-  // --- perkolace jen z wetland části zásoby ---
-  Qinfl = fW * get_par(par_HRUtype::KwPe) * prev_SurS;
   prev_SurS = prev_SurS - Qinfl;
 
   set_varValue(prev_SurS, tstRM, ts_type::SURS);
-  set_varValue((Evpr + EvapSR), tstRM, ts_type::ETSW);
+  set_varValue(Evpr, tstRM, ts_type::ETSW);
   set_varValue(TrnsW, tstRM, ts_type::TRNS);
-  set_varValue((Qinfl + Qov), tstRM, ts_type::INFL);
+  set_varValue((Qinfl + Qov),tstRM,ts_type::INFL);
 
   return ;
-}
 
-  // numberSel PET_WTLND = 0.0, fVeg = 0.0, Qinfl = 0.0, Qov = 0.0;
-  // numberSel Pet_Trns = 0.0, Pet_Evpr=0.0, sfracE = 0.0, sfracT = 0.0;
-  // numberSel Evpr = 0.0, TrnsW = 0.0;
-  //
-  // //adding the pref to wetland and calculating the Overflow
-  // Qov = std::max((prev_SurS - get_par(par_HRUtype::RETCAP) + get_dta(tstRM, ts_type::PREF)),0.0);
-  // prev_SurS = prev_SurS + get_dta(tstRM, ts_type::PREF) - Qov;
-  //
-  // //vegetation in wetland, evaporation transpiration
-  // fVeg = 1 - std::exp(-get_par(par_HRUtype::Kinct) * get_dta(tstRM, ts_type::LAI));
-  //
-  // PET_WTLND = et_demand;
-  // Pet_Trns = fVeg * PET_WTLND;
-  // Pet_Evpr = (1-fVeg) * PET_WTLND;
-  //
-  // sfracE = std::min((prev_SurS / get_par(par_HRUtype::RETCAP)),1.0);
-  // Evpr = Pet_Evpr * sfracE;
-  // Evpr = std::min(Evpr,prev_SurS);
-  //
-  // numberSel help_EvapSR = update_ETDEMAND(Evpr, false);
-  // et_demand = update_ETDEMAND(Evpr, true);
-  // Evpr = help_EvapSR;
-  //
-  // prev_SurS = prev_SurS - Evpr;
-  //
-  // sfracT  = std::min((prev_SurS / (0.2*get_par(par_HRUtype::RETCAP))),1.0);//0.2*get_par(par_HRUtype::RETCAP) is critical treshold for transpiration
-  // TrnsW = Pet_Trns * sfracT;
-  // TrnsW = std::min(TrnsW,prev_SurS);
-  //
-  // numberSel help_EvapTR = update_ETDEMAND(TrnsW, false);
-  // et_demand = update_ETDEMAND(TrnsW, true);
-  // TrnsW = help_EvapTR;
-  //
-  // prev_SurS = prev_SurS - TrnsW;
-  //
-  // Qinfl = get_par(par_HRUtype::KwPe) * prev_SurS; // fixed storage coefficient for wetland inifltration/percolation
-  //
-  // prev_SurS = prev_SurS - Qinfl;
-  //
-  // set_varValue(prev_SurS, tstRM, ts_type::SURS);
-  // set_varValue(Evpr, tstRM, ts_type::ETSW);
-  // set_varValue(TrnsW, tstRM, ts_type::TRNS);
-  // set_varValue((Qinfl + Qov),tstRM,ts_type::INFL);
-  //
-  // return ;
-  // }
+}
 
 void single_HMunit::surface_RetWTLND_winter(){
 
@@ -990,6 +858,7 @@ void single_HMunit::surface_RetWTLND_winter(){
   return ;
 
 }
+
 
 // /** \brief Update all surface retention
 //  *
@@ -1053,7 +922,6 @@ void single_HMunit::surface_RetWTLND_winter(){
 //
 //   return ;
 // }
-
 void single_HMunit::pdm(){
 
   numberSel overFL = 0.0, evap = 0.0, c_init = 0.0, overFl1 = 0.0, ppInf = 0.0, c_prop = 0.0;
@@ -1640,10 +1508,6 @@ void single_HMunit::slow_response(gs_STORtype _gs_STORtype) {
   numberSel BaseOut_2 = 0.0;
   // numberSel prev_Grou1 = 0.0;
   // numberSel prev_Grou2 = 0.0;
-  numberSel perG = 0.0;
-  perG = (1 - get_par(par_HRUtype::ADIV) ) * get_dta(tstRM, ts_type::PERC);
-  set_varValue(perG, tstRM, ts_type::PERG);
-
 
   switch(_gs_STORtype) {
 
@@ -1782,8 +1646,6 @@ void single_HMunit::slow_response(gs_STORtype _gs_STORtype) {
 
 void single_HMunit::fast_response(fast_Response _fast_RESPONSE) {
 
-  numberSel DirSt = 0.0;
-
   switch(_fast_RESPONSE) {
 
   case fast_Response::SerialCascadeLinRes: {
@@ -1801,12 +1663,9 @@ void single_HMunit::fast_response(fast_Response _fast_RESPONSE) {
       set_stateFastRes(help_State,ifrb);
       set_outFastRes(helpFastOut,ifrb);
     // std::cout << ifrb << " ifrb " << get_stateFastres(ifrb) << " state " << ifrb << " ifrb " << helpFastOut << " adivresc " << get_par(par_HRUtype::ADIV) * get_dta(tstRM,ts_type::PERC) << std::endl;
-      DirSt = DirSt + help_State;
      }
 
      set_varValue(helpFastOut,tstRM,ts_type::DIRR);
-     set_varValue(DirSt,tstRM,ts_type::DIRS);
-
   }
     break;
 
@@ -1824,11 +1683,10 @@ void single_HMunit::fast_response(fast_Response _fast_RESPONSE) {
       } else help_State = help_State + get_outFastRes((ifrb-1))- helpFastOut;
       set_stateFastRes(help_State,ifrb);
       set_outFastRes(helpFastOut,ifrb);
-      DirSt = DirSt + help_State;
       // std::cout << ifrb << " ifrb " << get_stateFastres(ifrb) << " state " << ifrb << " ifrb " << helpFastOut << " adivresc " << get_par(par_HRUtype::ADIV) * get_dta(tstRM,ts_type::PERC) << std::endl;
     }
     set_varValue((1-get_par(par_HRUtype::RBEI))*helpFastOut,tstRM,ts_type::DIRR);
-    set_varValue(DirSt,tstRM,ts_type::DIRS);
+
     //exmaple for getting the percoltion from fast response in river network to GW input GROS
     //it is necessary to implement the gwperc coefficient now 0.2
     numberSel helpGrosvar = 0.0;
@@ -1852,13 +1710,10 @@ void single_HMunit::fast_response(fast_Response _fast_RESPONSE) {
       if(ifrb == 0) {
         help_State = help_State + get_par(par_HRUtype::ADIV) * get_dta(tstRM,ts_type::PERC)- helpFastOut;
       } else help_State = help_State + get_outFastRes((ifrb-1))- helpFastOut;
-
-      DirSt = DirSt + help_State;
       set_stateFastRes(help_State,ifrb);
       set_outFastRes(helpFastOut,ifrb);
       // std::cout << ifrb << " ifrb " << get_stateFastres(ifrb) << " state " << ifrb << " ifrb " << helpFastOut << " adivresc " << get_par(par_HRUtype::ADIV) * get_dta(tstRM,ts_type::PERC) << std::endl;
     }
-    set_varValue(DirSt,tstRM,ts_type::DIRS);
     set_varValue((1-get_par(par_HRUtype::RBAI))*helpFastOut,tstRM,ts_type::DIRR);//20 procent ma jit do GW nutno implemenyovat promenlivy parametr 0.8
 
     numberSel helpSoisvar = 0.0;
@@ -1887,8 +1742,6 @@ void single_HMunit::fast_response(fast_Response _fast_RESPONSE) {
       // std::cout << ifrb << " ifrb " << get_stateFastres(ifrb) << " state " << ifrb << " ifrb " << helpFastOut << " adivresc " << get_par(par_HRUtype::ADIV) * get_dta(tstRM,ts_type::PERC) << std::endl;
     }
     set_varValue((1-(get_par(par_HRUtype::RBEI)+get_par(par_HRUtype::RBAI)))*helpFastOut,tstRM,ts_type::DIRR);
-    DirSt = DirSt + help_State;
-    set_varValue(DirSt,tstRM,ts_type::DIRS);
 
 
     numberSel helpSoisvar = 0.0;
@@ -3108,9 +2961,8 @@ void single_HMunit::run_HB() {
     slow_response(gs_STORAGE);
     helprm = (get_dta(tstRM,ts_type::BASF) + get_dta(tstRM,ts_type::DIRR));
     set_varValue(helprm ,tstRM,ts_type::TOTR);
-    upadate_actualET();
     ponds(pond);
-
+    upadate_actualET();
     prev_Soiladiv = get_dta(tstRM,ts_type::SOIS);
     //    std::cout <<(get_dta(tstRM,ts_type::BASF) + get_dta(tstRM,ts_type::DIRR)) << " "<< get_dta(tstRM,ts_type::BASF) << " "<< get_dta(tstRM,ts_type::DIRR)<< "\n";
   }
@@ -3190,8 +3042,6 @@ void single_HMunit::init_inputs(numberSel val, unsigned numDTA) {
   set_data(dta,ts_type::ETSW);
   set_data(dta,ts_type::SUBL);
   set_data(dta,ts_type::REFR);
-  set_data(dta,ts_type::PERG);
-  set_data(dta,ts_type::DIRS);
   // std::cout << " tor ok\n";
   // get_numdta();
   // std::cout << "The total number of initialized time intervals is " << get_numdta() << " ." << std::endl;
@@ -3992,8 +3842,6 @@ void single_HMunit::ponds(pond_type _pondtype) {
       numberSel PoutToGW=0.0;
       numberSel PoutToSoil=0.0;
       numberSel PonS=0.0; // local variable
-      numberSel AET_after_pond=0.0;
-
 
       EtpO = pond_ET(ET_POND); //[mm/day]
       PoiS = pond_SOISperc(pondSOISPERCin); // inflow [m/s]
@@ -4001,27 +3849,15 @@ void single_HMunit::ponds(pond_type _pondtype) {
       PouS = pond_SOISperc(pondSOISPERCout); // outflow [m/s]
       PouG = pond_GWperc(pondGWPERCout); // outflow [m/s]
       RouT = pond_regular_out(PondROUT); // [m3/s]
-      // PoiN = ((get_dta(tstRM,ts_type::TOTR))/1000*Area)*(Area-pondArea)/Area; // AI doporučuje člen odstranit, jeho zavedením se zanáší chyba
-      PoiN = ((get_dta(tstRM,ts_type::TOTR))/1000*Area);
-      PoiN = (PoiS*pondArea*60*60*24)+(PoiG*pondArea*60*60*24)+PoiN; //inputs converted to m3/day
+      PoiN = (PoiS*pondArea*60*60*24)+(PoiG*pondArea*60*60*24)+(get_dta(tstRM,ts_type::TOTR))/1000*Area; //inputs converted to m3/day
 
-      //Ziskani predchoziho objemu
-      if (tstRM==0) {
-        PonS=0;
-      }
-      else {
-        PonS = get_dta(tstRM-1,ts_type::PONS);
-      }
-
-      PonS =PonS  +PoiN;
-      //std::cout<<"PonS + PoiN:   "<<PonS<<std::endl;
-
-
+      PonS = get_dta(tstRM,ts_type::PONS)+PoiN;
+      //std::cout<<"ten PonS + PoiN  je teed:   "<<PonS<<std::endl;
       OwfL = std::max((PonS - PonsMax),0.0);
+      //std::cout<<"ten PonS - PonsMax  je teed:   "<<PonS - PonsMax<<std::endl;
       PonS = PonS - OwfL;
 
       Etpond  = std::min(EtpO/1000*pondArea, PonS);
-
       PonS = PonS - Etpond;
 
       //sem dat extra odber?
@@ -4032,8 +3868,6 @@ void single_HMunit::ponds(pond_type _pondtype) {
       PoutRegular = std::min ((RouT + MRF)*60*60*24, PonS);
       PonS = PonS - PoutRegular;
 
-      //std::cout<<"PonS po PoutRegular:   "<<PoutRegular<<std::endl;
-
       //prusaky
       PoutToGW = std::min ((PouG*pondArea*60*60*24), PonS); // prusak celou plochou, to je ale blbě, měla by se měnit plocha a mělo by to být závislé na hloubce
       PonS = PonS - PoutToGW;
@@ -4041,30 +3875,22 @@ void single_HMunit::ponds(pond_type _pondtype) {
       PoutToSoil = std::min ((PouS*pondArea*60*60*24), PonS); // prusak celou plochou, to je ale blbě, mělo by se vsakovat jen po obvodu? ale do jaké hloubky?
       PonS = PonS - PoutToSoil;
 
-
-
       //zpetny navrat pretoku? to co jsem na zacatku urcil jako pretok zkusim vratit do nadrze,
       //abych ji naplnil. Myslím, že se to chová lépe, nádrž se tak dokáže dostat do stavu PonsMax.
-
-
-
       PonS=PonS+OwfL;
       OwfL = std::max((PonS - PonsMax),0.0);
       //std::cout<<"ten PonS - PonsMax  je teed:   "<<PonS - PonsMax<<std::endl;
       PonS = PonS - OwfL;
-
-      //std::cout<<"PonS zapisuju:   "<<PonS<<std::endl;
 
       //zapis promennych
       //POIS, POIG - taky ukladat?
       set_varValue(EtpO, tstRM,ts_type::ETPO);
       set_varValue(((PoutRegular+OwfL)/Area*1000), tstRM,ts_type::TOTR);
       set_varValue(PonS, tstRM,ts_type::PONS);
+      set_varValue((get_dta(tstRM,ts_type::AET)+(Etpond*pondArea/Area)), tstRM,ts_type::AET);
 
-      // AET_after_pond=(get_dta(tstRM,ts_type::AET)*(Area-pondArea)/Area +((Etpond*1000/pondArea)*pondArea/Area)); // AI doporučuje člen odstranit, jeho zavešdenim se generuje chyba stejné na řádku 4006
-      AET_after_pond=(get_dta(tstRM,ts_type::AET) +((Etpond*1000/pondArea)*pondArea/Area));
 
-      set_varValue(AET_after_pond, tstRM,ts_type::AET);
+
 
     // POND1
     // Heaven pond
@@ -4236,15 +4062,8 @@ numberSel single_HMunit::pond_ET(ETpond_type _etpond_type) {
   switch(_etpond_type) {
     case ETpond_type::ETpond1: {
       //BERAN, A., KAŠPÁREK, L., VIZINA, A. a ŠUHÁJKOVÁ, P. Ztráta vody výparem z volné vodní hladiny. Vodohospodářské technicko-ekonomické informace, 2019, roč. 61, č. 4, str. 12–18. ISSN 0322-8916.
-
-    if (get_dta(tstRM, ts_type::TEMP)>0){
       Etpond = 0.0824 * std::pow(get_dta(tstRM, ts_type::TEMP),1.289);
-      } else{
-        Etpond = 0;
-      }
-
-      //std::cout<<"Etpond:   "<<Etpond<<std::endl;
-
+      //std::cout<<"ETpond1"<<std::endl;
       break;
     }
 
@@ -4872,7 +4691,6 @@ void single_HMunit::updateSLowFastDivider(){
     // std::cout << "var2 var absolutes Soil" << adiv << std::endl;
     break;
   case adiv_Model::adivSoilChng:
-    // std::cout << "var3 changes in soil res 1st adiv " << get_par(par_HRUtype::ADIV) << std::endl;
     if(soil_STORAGE ==soil_STORtype::PDM) Smax = get_par(par_HRUtype::SMAXpdm);
     else { if(soil_STORAGE == soil_STORtype::PDM2) Smax = (get_par(par_HRUtype::C_MAX) / (get_par(par_HRUtype::B_SOIL)+1));
       else Smax = get_par(par_HRUtype::SMAX);
@@ -4881,21 +4699,19 @@ void single_HMunit::updateSLowFastDivider(){
     curSoilState = get_dta(tstRM, ts_type::SOIS);
     // std::cout << "curSoilState2 " << curSoilState << std::endl;
     // std::cout << "diffSoilRel1 " << diffSoilRel << std::endl;
-    diffSoilRel = (curSoilState - prev_Soiladiv) / Smax;
+    diffSoilRel = curSoilState - prev_Soiladiv / Smax;
     // std::cout << "diffSoilRel2 " << diffSoilRel << std::endl;
     // std::cout << "signM1 " << sgnM << std::endl;
-    if (diffSoilRel <= 0.0) sgnM = -1.0;
-     else sgnM = 1.0;
+    if (diffSoilRel <= 0.0) sgnM = 1.0;
+     else sgnM = -1.0;
     // std::cout << "signM2 " << sgnM << std::endl;
-    // std::cout << "adivuu1 " << sgnM * std::pow((std::abs(diffSoilRel)), get_par(par_HRUtype::ADIVexp)) << std::endl;
-    // std::cout << "adivuu1111 " << std::pow((std::abs(diffSoilRel)), get_par(par_HRUtype::ADIVexp)) << std::endl;
+    // std::cout << "adiv1 " << get_par(par_HRUtype::ADIV) << std::endl;
     adiv = get_par(par_HRUtype::ADIV) + sgnM * std::pow((std::abs(diffSoilRel)), get_par(par_HRUtype::ADIVexp));
     // std::cout << "adiv2 " << get_par(par_HRUtype::ADIV) << std::endl;
     if (adiv > 1.0) adiv = 1.0;
     if (adiv < 0.0) adiv = 0.0;
     par_HRU.s_params(adiv,par_HRUtype::ADIV);
     // std::cout << "var3 changes in soil res " << get_par(par_HRUtype::ADIV) << std::endl;
-    // std::cout << "prev soil adiv " << prev_Soiladiv  << std::endl;
     break;
   }
 
