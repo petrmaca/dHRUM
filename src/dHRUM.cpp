@@ -480,7 +480,7 @@ void dHRUM::gatherTsFromHrus() {
     //    std::cout << helpValAr[0] << " " << dHruVec[0].getSingleHruTsDta(it)[0] << " fdsoi " <<std::endl;
     //  dHruVec[itHru].getSingleHruTsDta(it) * Areas[itHru] /
     // dHruVec[0].getSingleHruTsDta(it) *
-#pragma omp parallel for num_threads(num_threads)
+//#pragma omp parallel for num_threads(num_threads)
     for(unsigned itHru=0; itHru<dimHM; itHru++) {
       helpValAr +=   dHruVec[itHru].getSingleHruTsDta(itTS) * Areas[itHru] / basinArea;
       //      std::cout << helpValAr[0] << " " << Areas[0] << " ba " << basinArea <<std::endl;
